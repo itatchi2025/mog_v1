@@ -205,3 +205,31 @@ class TestTrackingNumberSequential:
         except Exception as e:
             assert False, f"unable to parse sequences from {t1}/{t2}: {e}"
         assert seq2 > seq1, f"sequences not increasing: {seq1} -> {seq2}"
+
+    def test_five_sequential_creates_unique_and_strictly_increasing(self, api_url, auth_headers):
+        """Atomic counter fix: create 5 colis, verify uniqueness + strictly increasing seq."""
+        results = []
+        for i in range(5):
+            r = requests.post(f"{api_url}/colis", headers=auth_headers, json=self._make_payload(f"five_{i}"))
+            assert r.status_code == 200, r.text
+            results.append(r.json()["tracking_number"])
+        # All unique
+        assert len(set(results)) == 5, f"duplicates found in {results}"
+        # Strictly increasing sequence portion
+        seqs = [int(t.split("-")[2]) for t in results]
+        for a, b in zip(seqs, seqs[1:]):
+            assert b == a + 1, f"sequence not contiguous +1: {seqs}"
+
+    def test_atomic_counter_implementation_in_source(self):
+        """Static check: ensure server.py uses find_one_and_update on counters and unique index on tracking_number."""
+        with open("/app/backend/server.py", "r") as f:
+            src = f.read()
+        assert "find_one_and_update" in src, "atomic counter call missing"
+        assert "colis_seq" in src, "colis_seq counter id missing"
+        assert 'create_index("tracking_number", unique=True)' in src, "unique index on tracking_number missing"
+        # Make sure we are NOT using count_documents to compute the tracking sequence anymore
+        # (find the create_colis function block and assert it has no count_documents)
+        start = src.find("async def create_colis(")
+        end = src.find("async def ", start + 1)
+        block = src[start:end]
+        assert "count_documents" not in block, "create_colis still uses count_documents (non-atomic)"

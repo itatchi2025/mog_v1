@@ -263,11 +263,17 @@ async def get_colis(cid: str, user: dict = Depends(get_current_user)):
 @api.post("/colis")
 async def create_colis(body: ColisIn, user: dict = Depends(get_current_user)):
     cid = str(uuid.uuid4())
-    # generate tracking number
-    count = await db.colis.count_documents({})
+    # Atomic counter for tracking number (concurrency-safe)
+    counter = await db.counters.find_one_and_update(
+        {"_id": "colis_seq"},
+        {"$inc": {"value": 1}},
+        upsert=True,
+        return_document=True,
+    )
+    seq = (counter or {}).get("value", 1) + 346  # start near 347 like seed
     prefix = "AIR" if body.transport_mode == "air" else "SEA"
     year = datetime.now(timezone.utc).year % 100
-    tracking_number = f"{prefix}-{user['client_code']}-{(count + 347):05d}-{year:02d}"
+    tracking_number = f"{prefix}-{user['client_code']}-{seq:05d}-{year:02d}"
     now = now_iso()
     doc = {
         "id": cid,
@@ -380,8 +386,19 @@ async def seed_data():
     await db.users.create_index("id", unique=True)
     await db.colis.create_index("id", unique=True)
     await db.colis.create_index("user_id")
+    await db.colis.create_index("tracking_number", unique=True)
     await db.groupages.create_index("id", unique=True)
     await db.notifications.create_index("user_id")
+
+    # Initialize colis counter to existing count for backwards compat
+    existing = await db.colis.count_documents({})
+    cur = await db.counters.find_one({"_id": "colis_seq"})
+    if not cur or cur.get("value", 0) < existing:
+        await db.counters.update_one(
+            {"_id": "colis_seq"},
+            {"$set": {"value": existing}},
+            upsert=True,
+        )
 
     # demo user
     demo_email = "jean@cargo.cm"
