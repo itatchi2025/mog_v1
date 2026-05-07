@@ -87,9 +87,24 @@ export default function ProfileScreen() {
         </Section>
 
         <View style={styles.section}>
-          <ItemRow icon={<Edit3 size={18} color={colors.textSecondary} />} label={t('profile.edit')} />
-          <ItemRow icon={<FileText size={18} color={colors.textSecondary} />} label={t('profile.my_documents')} />
-          <ItemRow icon={<HelpCircle size={18} color={colors.textSecondary} />} label={t('profile.support')} />
+          <ItemRow
+            testID="profile-edit"
+            icon={<Edit3 size={18} color={colors.textSecondary} />}
+            label={t('profile.edit')}
+            onPress={() => { Haptics.selectionAsync(); router.push('/profile/edit'); }}
+          />
+          <ItemRow
+            testID="profile-docs"
+            icon={<FileText size={18} color={colors.textSecondary} />}
+            label={t('profile.my_documents')}
+            onPress={() => Haptics.selectionAsync()}
+          />
+          <ItemRow
+            testID="profile-faq"
+            icon={<HelpCircle size={18} color={colors.textSecondary} />}
+            label={t('profile.support')}
+            onPress={() => { Haptics.selectionAsync(); router.push('/profile/faq'); }}
+          />
         </View>
 
         <TouchableOpacity style={styles.logout} onPress={onLogout} testID="profile-logout">

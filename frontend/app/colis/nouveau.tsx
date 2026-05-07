@@ -8,6 +8,8 @@ import * as Haptics from 'expo-haptics';
 import * as Clipboard from 'expo-clipboard';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import * as ImagePicker from 'expo-image-picker';
+import { Image } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { useAuthStore } from '../../src/store/authStore';
 import { useColisStore } from '../../src/store/colisStore';
@@ -42,8 +44,39 @@ export default function NewColisScreen() {
     insurance_enabled: false,
     instructions: '',
   });
+  const [photos, setPhotos] = useState<string[]>([]);
 
   const update = (k: string, v: any) => setForm((f) => ({ ...f, [k]: v }));
+
+  const onPickImage = async () => {
+    Haptics.selectionAsync();
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Toast.show({ type: 'error', text1: 'Permission denied' });
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsMultipleSelection: false,
+        quality: 0.6,
+        base64: true,
+      });
+      if (result.canceled || !result.assets?.[0]) return;
+      const asset = result.assets[0];
+      const data = asset.base64
+        ? `data:image/jpeg;base64,${asset.base64}`
+        : asset.uri;
+      setPhotos((p) => [...p, data].slice(0, 5));
+    } catch (e: any) {
+      Toast.show({ type: 'error', text1: t('errors.upload_failed') });
+    }
+  };
+
+  const onRemovePhoto = (idx: number) => {
+    Haptics.selectionAsync();
+    setPhotos((p) => p.filter((_, i) => i !== idx));
+  };
 
   const fullAddress = `${WAREHOUSE_ADDR}\nClient: ${user?.full_name} - ${user?.client_code}`;
 
@@ -79,6 +112,7 @@ export default function NewColisScreen() {
         weight_real: 0,
         weight_volumetric: 0,
         dimensions: { l: 0, w: 0, h: 0 },
+        photos,
       };
       const c = await colisApi.create(payload);
       addColis(c);
@@ -356,4 +390,10 @@ const styles = StyleSheet.create({
   actionText: { color: colors.primary, fontWeight: '700' },
   primary: { backgroundColor: colors.primary, paddingVertical: 16, borderRadius: radii.button, alignItems: 'center', marginTop: spacing.md },
   primaryText: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  photoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
+  photoThumbWrap: { position: 'relative' },
+  photoThumb: { width: 64, height: 64, borderRadius: 8, backgroundColor: colors.background },
+  photoRemove: { position: 'absolute', top: -4, right: -4, width: 18, height: 18, borderRadius: 9, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center' },
+  photoAdd: { width: 64, height: 64, borderRadius: 8, backgroundColor: colors.background, borderWidth: 2, borderStyle: 'dashed', borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  photoAddText: { color: colors.textSecondary, fontSize: 28, fontWeight: '300' },
 });

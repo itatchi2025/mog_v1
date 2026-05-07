@@ -43,7 +43,7 @@ def verify_password(p: str, h: str) -> bool:
         return False
 
 def create_token(user_id: str, ttype: str = "access") -> str:
-    delta = timedelta(minutes=60*24*7) if ttype == "access" else timedelta(days=30)
+    delta = timedelta(minutes=60) if ttype == "access" else timedelta(days=30)
     payload = {"sub": user_id, "type": ttype, "exp": datetime.now(timezone.utc) + delta}
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALG)
 
@@ -97,6 +97,13 @@ class UpdateProfileIn(BaseModel):
     preferred_language: Optional[Literal["fr", "en", "zh"]] = None
     avatar_url: Optional[str] = None
 
+class RefreshIn(BaseModel):
+    refresh: str
+
+class PushTokenIn(BaseModel):
+    token: str
+    platform: Literal["ios", "android", "web"] = "android"
+
 class ColisIn(BaseModel):
     description: str
     category: str
@@ -113,6 +120,7 @@ class ColisIn(BaseModel):
     delivery_address: Optional[str] = ""
     instructions: Optional[str] = ""
     invoice_base64: Optional[str] = None
+    photos: Optional[List[str]] = None
 
 # ----- Auth Endpoints -----
 @api.post("/auth/register")
@@ -201,6 +209,30 @@ async def update_me(body: UpdateProfileIn, user: dict = Depends(get_current_user
     fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 0})
     return fresh
 
+@api.post("/auth/refresh")
+async def refresh_token(body: RefreshIn):
+    try:
+        payload = jwt.decode(body.refresh, JWT_SECRET, algorithms=[JWT_ALG])
+        if payload.get("type") != "refresh":
+            raise HTTPException(401, "Invalid token type")
+        user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
+        if not user:
+            raise HTTPException(401, "User not found")
+        return {"access": create_token(user["id"], "access"), "user": user}
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(401, "Refresh token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(401, "Invalid refresh token")
+
+@api.post("/auth/push-token")
+async def register_push_token(body: PushTokenIn, user: dict = Depends(get_current_user)):
+    await db.push_tokens.update_one(
+        {"user_id": user["id"], "token": body.token},
+        {"$set": {"user_id": user["id"], "token": body.token, "platform": body.platform, "updated_at": now_iso()}},
+        upsert=True,
+    )
+    return {"ok": True}
+
 # ----- Colis Endpoints -----
 TIMELINE_ORDER = ["pending_reception", "received", "quoted", "grouped", "loading", "departed", "in_transit", "arrived", "delivered"]
 
@@ -245,7 +277,7 @@ async def create_colis(body: ColisIn, user: dict = Depends(get_current_user)):
         "category": body.category,
         "status": "pending_reception",
         "transport_mode": body.transport_mode,
-        "photos": [],
+        "photos": body.photos or [],
         "weight_real": body.weight_real,
         "weight_volumetric": body.weight_volumetric,
         "dimensions": body.dimensions,
@@ -300,7 +332,9 @@ async def list_notifications(user: dict = Depends(get_current_user)):
 
 @api.post("/notifications/{nid}/read")
 async def mark_read(nid: str, user: dict = Depends(get_current_user)):
-    await db.notifications.update_one({"id": nid, "user_id": user["id"]}, {"$set": {"read": True}})
+    res = await db.notifications.update_one({"id": nid, "user_id": user["id"]}, {"$set": {"read": True}})
+    if res.matched_count == 0:
+        raise HTTPException(404, "Notification not found")
     return {"ok": True}
 
 @api.post("/notifications/read-all")
@@ -330,8 +364,8 @@ app.include_router(api)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=os.environ.get("ALLOWED_ORIGINS", "*").split(","),
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

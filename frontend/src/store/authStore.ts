@@ -38,6 +38,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const u = await authApi.login(email, password);
       set({ user: u });
+      // Register push token (non-blocking, native only)
+      import('../api/push').then(({ registerForPushNotifications }) => {
+        registerForPushNotifications().catch(() => {});
+      });
       return u;
     } finally {
       set({ loading: false });
@@ -48,6 +52,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const u = await authApi.register(payload);
       set({ user: u });
+      import('../api/push').then(({ registerForPushNotifications }) => {
+        registerForPushNotifications().catch(() => {});
+      });
       return u;
     } finally {
       set({ loading: false });

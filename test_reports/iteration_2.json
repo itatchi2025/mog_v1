@@ -1,0 +1,50 @@
+{
+  "summary": "Backend-only testing of new/modified Cargo Tracker endpoints (auth/refresh, auth/push-token, colis photos[], notifications 404, JWT 60min TTL, CORS, sequential tracking). Extended /app/backend/tests/test_new_features.py with 13 targeted tests; full suite (existing test_cargo_api.py + new) = 39 tests, all passing.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "POST /api/colis (tracking number generation)",
+        "issue": "Spec says tracking sequence should use atomic find_one_and_update on db.counters{_id:'colis_seq'}, but server.py:267 still uses await db.colis.count_documents({}) + offset 347. Test 'two sequential creates' passes (sequential calls do increment), but under true concurrency two simultaneous POSTs can read the same count and produce identical tracking numbers. Also no unique index on tracking_number field to detect collisions."
+      },
+      {
+        "endpoint": "POST /api/auth/forgot-password",
+        "issue": "Pre-existing: returns dev_code in JSON response (only when user exists). Acceptable in dev, but should be gated behind an env flag for production."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_new_features.py",
+    "/app/backend/tests/test_cargo_api.py",
+    "/app/test_reports/pytest/pytest_results.xml",
+    "/app/test_reports/pytest/pytest_new_features.xml"
+  ],
+  "action_items": [
+    "OPTIONAL/RECOMMENDED: Replace count_documents-based tracking number generator with atomic counter as originally specified, e.g.:\n  seq_doc = await db.counters.find_one_and_update({'_id':'colis_seq'}, {'$inc':{'seq':1}}, upsert=True, return_document=ReturnDocument.AFTER)\n  seq = seq_doc['seq'] + 346  # to keep starting at 347\nThis is the only deviation between code and spec. Existing endpoint behaviour & response are otherwise correct.",
+    "OPTIONAL: add unique index on db.colis.tracking_number to fail-fast on collisions."
+  ],
+  "critical_code_review_comments": [
+    "server.py:267-270 — tracking number uses count_documents (race-prone) instead of the atomic counters collection described in the spec.",
+    "server.py:367 — CORSMiddleware uses allow_credentials=False; this is intentional given ALLOWED_ORIGINS=*, and tests confirm ACAO is '*'. Fine for current spec.",
+    "server.py:46 — JWT TTL constants are hardcoded (60 min / 30 days). Consider moving to env vars for easier tuning.",
+    "server.py:133 — Client code generation also uses count_documents; same race concern (low impact in practice)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_new_features.py (new file, 13 tests)"
+  ],
+  "success_rate": {
+    "backend": "100% (39/39 tests passed; new-feature subset 13/13)",
+    "frontend": "not tested (backend-only request)"
+  },
+  "seed_data_creation": "No new seed data created. Tests reuse demo user jean@cargo.cm / demo123 and create TEST_-prefixed colis/push_tokens via API which are persisted but harmless.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All requested new endpoints work correctly: /api/auth/refresh validates type==refresh and returns {access,user}, /api/auth/push-token requires auth and upserts into db.push_tokens, ColisIn.photos[] persists & is returned, /api/notifications/{nid}/read returns 404 on miss, JWT access exp-now ≈ 3600s, refresh ≈ 30d, CORS Allow-Origin '*' for arbitrary origins, sequential POST /api/colis yield monotonically increasing sequence portion. Only deviation from spec: tracking generation still uses count_documents instead of atomic counters collection (functional but not concurrency-safe).",
+  "rca_of_issue": "N/A — no failing tests. Tracking-counter deviation is pre-existing implementation detail, not a regression. Documented above for main agent's awareness."
+}

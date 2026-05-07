@@ -40,6 +40,8 @@ export default function RootLayout() {
           <Stack.Screen name="colis/[id]" />
           <Stack.Screen name="colis/nouveau" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
           <Stack.Screen name="notifications" />
+          <Stack.Screen name="profile/edit" />
+          <Stack.Screen name="profile/faq" />
         </Stack>
         <Toast />
       </SafeAreaProvider>
